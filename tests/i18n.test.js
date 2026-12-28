@@ -12,7 +12,7 @@ test("German and English have the same keys", () => {
 test("every issue kind has a German explanation", () => {
   const kinds = ["too_few", "require_twice", "require_shared", "require_self", "require_forbidden",
     "no_receiver", "no_giver", "crowded", "short_circle", "mutual_required", "two_mutual",
-    "no_assignment", "gave_up"];
+    "no_assignment", "gave_up", "out_of_time"];
   for (const kind of kinds) {
     const text = I18N.explain("de", { kind, message: "ENGLISH", people: ["Anna", "Ben", "Clara"],
       receivers: ["Dora"], rules: [{ index: 2, line: 3 }], count: 5 });

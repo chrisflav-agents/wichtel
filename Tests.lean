@@ -26,6 +26,7 @@ def main : IO UInt32 := do
   apiHistory s
   apiSecretHistory s
   apiCreation s
+  config s
   letters s
   let failures ← s.failures.get
   if failures.isEmpty then

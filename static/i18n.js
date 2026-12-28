@@ -242,6 +242,7 @@
       case "mutual_required": return `Gegenseitiges Beschenken ist ausgeschlossen (no_mutual), aber ${r} erzwingen ${p[0]} → ${p[1]} und ${p[1]} → ${p[0]}.`;
       case "two_mutual": return "Bei zwei Teilnehmenden können sie sich nur gegenseitig beschenken, was no_mutual ausschließt.";
       case "no_assignment": return "Jede/r hätte jemanden zum Beschenken, aber nicht alle gleichzeitig unter allen Regeln. Es wurden alle Möglichkeiten durchprobiert.";
+      case "out_of_time": return `Die Suche hat nach ihrer Zeitgrenze von ${issue.count} Sekunden aufgegeben, ohne eine Auslosung zu finden oder auszuschließen. Die Regeln sind sehr eng; eine zu lockern hilft.`;
       case "gave_up": return `Die Suche hat nach ${issue.count} Schritten aufgegeben, ohne eine Auslosung zu finden oder auszuschließen. Die Regeln sind sehr eng; eine zu lockern hilft.`;
       default: return issue.message;
     }

@@ -43,9 +43,10 @@ def messagesOf (src : String) (ps : Array Person) : Array String :=
     match prepare c.problem with
     | .error is => is.map (·.message c.problem.names c.label)
     | .ok q =>
-      match (search q).run' (Rng.ofSeed 1) with
+      match (search (m := Id) q).run' (Rng.ofSeed 1) with
       | .none => #[(Issue.noAssignment c.problem.singleCycle c.problem.noMutual).message c.problem.names c.label]
       | .gaveUp _ => #["gave up"]
+      | .outOfTime _ => #["out of time"]
       | .found _ => #[]
 
 /-- Pearson's χ² of the counts against equal expectations. -/
@@ -127,6 +128,22 @@ def impossible (s : Suite) : IO Unit := do
     #["No draw satisfies all rules: everyone has someone they may give to, but not without pairs giving to each other (no_mutual). Every possibility was tried."]
   s.check "the draw reports the same" (match runDraw (problemOf (pairs ++ "\nsingle_cycle.") four) 3 with
     | .error #[.noAssignment true false] => true | _ => false)
+  -- A clock that has run out stops the search, with its own message.
+  let noCircle := problemOf (pairs ++ "\nsingle_cycle.") four
+  let expired : Clock Id := { expired := pure true, every := 1, seconds := 3 }
+  s.check "a draw whose search is out of time says so"
+    (match (drawWith noCircle {} expired).run' (Rng.ofSeed 3) with
+      | .error #[.outOfTime 3] => true | _ => false)
+  s.eq "and the check does not claim an answer"
+    ((feasibilityWith noCircle 2000000 expired).run' (Rng.ofSeed 3)).feasible none
+  s.eq "the message names the time limit"
+    ((Issue.outOfTime 3).message #[] toString)
+    "The search stopped after its time limit of 3 seconds without finding a draw or proving that there is none; the rules are very tight. Loosening one of them will help."
+  let r ← (drawWith noCircle {} { ← Clock.after 0 with every := 1 }).run' (Rng.ofSeed 3)
+  s.check "a clock of no seconds runs out at once" (match r with | .error #[.outOfTime 0] => true | _ => false)
+  let r ← (drawWith noCircle {} (← Clock.after 60)).run' (Rng.ofSeed 3)
+  s.check "a clock with time left lets the search finish"
+    (match r with | .error #[.noAssignment true false] => true | _ => false)
   match (feasibility (problemOf "forbid(p0, R) :- participant(R), R != p1." four)).run' (Rng.ofSeed 1) with
   | r =>
     s.eq "feasible, with a predictable pair noted" (r.feasible, r.notes) (some true, #[.onlyReceiver 0 1])
@@ -150,6 +167,18 @@ def uniformity (s : Suite) : IO Unit := do
   let (c, bad) := histogram circle5 2400 { rejectionTries := 0, mixSteps := some 80 }
   s.check s!"circles of 5 by search and mixing: χ² {chiSquare c 2400} (df 23)"
     (bad == 0 && c.size == 24 && chiSquare c 2400 < 49.7)
+  -- Each may give only to the next or the one after: two valid draws, which differ by moving
+  -- all four receivers along at once. No swap of two and no rotation of three is valid on the way,
+  -- so only the long rotation connects them.
+  let ring := (List.range 4).foldl (fun p g => (List.range 4).foldl (fun p r =>
+      if r == (g + 1) % 4 || r == (g + 2) % 4 then p else p.forbid g r 1) p) (Problem.free (names 4))
+  match prepare ring with
+  | .error _ => s.check "the ring is feasible" false
+  | .ok q =>
+    let ends := (List.range 1000).map fun i => (mix q #[1, 2, 3, 0] 400).run' (Rng.ofSeed (5000 + i))
+    let c := #[(ends.filter (· == #[1, 2, 3, 0])).length, (ends.filter (· == #[2, 3, 0, 1])).length]
+    s.check s!"two draws connected only by a rotation of four: the chain from one reaches both {c} (df 1)"
+      (c[0]! + c[1]! == 1000 && chiSquare c 1000 < 10.9)
   -- Three chains of required pairs and one person: the circles are the orders of four blocks.
   let chains := problemOf "require(p0, p1).\nrequire(p2, p3).\nrequire(p4, p5).\nsingle_cycle." (people 7)
   let k := (bruteValid chains).size

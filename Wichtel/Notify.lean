@@ -185,13 +185,17 @@ def sendEmail (cfg : EmailConfig) (to : Contact) (addr : String) (l : Letter) : 
   finally
     try IO.FS.removeFile path catch _ => pure ()
 
+/-- The `to` of a Zulip direct message: a JSON list holding the one address, encoded as JSON
+rather than pasted between quotes. -/
+def zulipTo (to : String) : String := (Lean.toJson #[to]).compress
+
 def sendZulip (cfg : ZulipConfig) (to : String) (l : Letter) : IO Bool := do
   if !validAddress to then return false
   let key := (← IO.FS.readFile cfg.apiKeyFile).trimAscii
   let config := s!"url = {configQuote s!"{cfg.site}/api/v1/messages"}\n\
     user = {configQuote s!"{cfg.botEmail}:{key}"}\n\
     data-urlencode = {configQuote "type=direct"}\n\
-    data-urlencode = {configQuote s!"to=[\"{to}\"]"}\n\
+    data-urlencode = {configQuote s!"to={zulipTo to}"}\n\
     data-urlencode = {configQuote s!"content=**{l.subject}**\n\n{l.body}"}\n\
     write-out = \"%\{http_code}\"\noutput = \"/dev/null\"\n"
   let (code, out) ← runCurl #["--proto", "=https"] config

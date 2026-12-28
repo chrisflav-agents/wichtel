@@ -258,15 +258,30 @@ knows the rules knows this pair" — and shows how many receivers each person ha
    receivers in random order, check that every receiver still has a possible giver, never close a
    circle early. It restarts with a doubling step limit, so one unlucky early choice cannot use up
    the budget, and running to the end without the limit proves that no draw exists.
-5. A draw from the search is not uniform, so it is **mixed**: a Markov chain over valid draws (swap
-   the receivers of two givers, rotate them among three; for a circle, exchange two people's places, or two chains of required pairs)
-   accepts each step that stays valid, with the Metropolis probability `min(1, 2^Δweight)`. Its
-   stationary distribution is the target — uniform without soft rules, `∝ 2^weight` with them. With
-   soft rules, every draw is mixed this way.
+5. A draw from the search is not uniform, so it is **mixed**: a Markov chain over valid draws
+   (swap the receivers of two givers, rotate them among three, or rotate them along a random
+   sequence of givers of any length; for a circle, exchange two people's places, or two chains of
+   required pairs) accepts each step that stays valid, with the Metropolis probability
+   `min(1, 2^Δweight)`. Every move is as likely as the one that undoes it, so the target —
+   uniform without soft rules, `∝ 2^weight` with them — is the chain's stationary distribution.
+   With soft rules, every draw is mixed this way.
 
-"As uniform as practical" therefore means: exactly uniform when the rules leave many draws, and the
-result of a long random walk when they leave few. The tests check both against the exact
-distribution (χ² over all draws of small rounds).
+What that does and does not promise:
+
+- **Rejection sampling is exact.** When it succeeds (the rules leave many draws), the draw is
+  uniform among the valid ones.
+- **The chain reaches every valid draw** when the rules are `forbid`, `require` and soft rules
+  only: two valid draws differ along cycles of givers, and moving the receivers one step along
+  one such cycle gives a valid draw again, since every pair in it is a pair of one of the two
+  draws. The long rotation is that move. The chain therefore converges to the target; after the
+  finite number of steps it is run for (`30 n²`, at least 5 000, at most 200 000), it is close to
+  it, not exactly on it.
+- **With `single_cycle` or `no_mutual`** whether a draw is valid depends on more than its single
+  pairs, and there are rule sets whose valid draws these moves do not all connect. Under tight
+  rules of that kind the draw is a random one among those the chain reaches from the search's
+  result, and no claim of uniformity is made. The tests check small cases of both kinds against
+  the exact distribution (χ² over all draws), including a ring of four whose two draws only the
+  long rotation connects.
 
 ## Secrecy
 
@@ -304,7 +319,8 @@ So the pairs of a secret draw are not given to the rules at all. What follows, p
 - A rule text is at most 20 000 bytes.
 - Evaluation stops after 20 million join steps or a million derived facts, with a message: a rule
   that joins `participant` with itself many times over is the usual cause.
-- The search gives up after 400 000 steps (the check: 2 000 000) and says so.
+- The search gives up after 400 000 steps (the check: 2 000 000), or after 10 seconds
+  (`searchSeconds` in the configuration), whichever comes first, and says so.
 
 ## Grammar
 

@@ -13,9 +13,10 @@ give to. Nobody else learns it: not the other participants, and by default not t
   [docs/rules.md](docs/rules.md) describes the language, with examples.
 - **Explanations**: "Alice can give to nobody: all receivers are excluded by rule 2 (line 2) and
   rule 4 (line 7)." Checked before the draw, on request.
-- **Fair draws**: uniform among the valid draws where that is practical (rejection sampling), and
-  a Markov chain started from a search result where the rules are tight; soft rules weight a draw
-  by `2^weight`.
+- **Fair draws**: exactly uniform among the valid draws where rejection sampling succeeds, and
+  a Markov chain started from a search result where the rules are tight (converging to uniform
+  for `forbid`/`require` rules; see [docs/rules.md](docs/rules.md#how-a-draw-is-made)); soft
+  rules weight a draw by `2^weight`.
 - **Secret by default**: the organiser cannot read the draw unless the round says so (`reveal.`
   or a setting, fixed when drawing).
 - **Wish lists**, visible to the one who gives to you.
@@ -61,8 +62,10 @@ optional; [config.example.json](config.example.json) has all of them.
 | `dbPath` | `wichtel.db` | the SQLite database |
 | `staticDir` | `static` | the page's files |
 | `publicOrigin` | `http://localhost:8080` | the start of the links handed out |
-| `creationTokenHash` | none | if set, creating a round needs the token (`wichtel new-token`); otherwise anyone who reaches the server can |
-| `printLinks` | `true` | print letters nobody could be sent to the server's output |
+| `creationTokenHash` | none | if set, creating a round needs the token (`wichtel new-token`); otherwise anyone who reaches the server can. Required when `email` or `zulip` is set |
+| `openCreation` | `false` | allow `email` or `zulip` without `creationTokenHash`, so that anyone who reaches the server can have it send letters |
+| `printLinks` | `true`, or `false` with `email` or `zulip` | print letters nobody could be sent to the server's output |
+| `searchSeconds` | `10` | how long the search of a check or a draw may run |
 | `email` | none | `url` (`smtps://host:465` or `smtp://host:587`, then STARTTLS is required), `from`, `fromName`, `user`, `passwordFile` |
 | `zulip` | none | `site`, `botEmail`, `apiKeyFile`: direct messages from a bot |
 
@@ -181,7 +184,13 @@ docker run -d --name wichtel -p 127.0.0.1:8080:8080 \
 - It runs as uid 991; the data volume has to be writable by it.
 - Put it behind a reverse proxy that terminates TLS. Links are bearer secrets, so plain HTTP is for
   trying it out only.
-- Set `creationTokenHash` on a server reachable from the internet, or anyone can create rounds.
+- Set `creationTokenHash` on a server reachable from the internet, or anyone can create rounds;
+  with email or Zulip configured the server refuses to start without it (unless `openCreation`),
+  since anyone could otherwise send letters through it to any address.
+- **The log can hold links.** With `printLinks`, every letter that could not be sent — with its
+  participant link — is printed to the server's output, so whoever reads the log (`docker logs`,
+  the journal) can open those links. That is meant for trying wichtel out; with email or Zulip it
+  is off by default, and the organiser is shown the links that could not be sent instead.
 - Back up the database file (with its `-wal` file, or after stopping the container).
 
 ## Development
@@ -219,4 +228,5 @@ page.
   `gave` is empty for secret draws.
 - **Exclusions by date**, e.g. `gave` by year rather than by rounds back.
 - **Uniformity under very tight rules** is that of a long random walk from a search result rather
-  than exact; see [docs/rules.md](docs/rules.md#how-a-draw-is-made).
+  than exact, and with `single_cycle` or `no_mutual` the walk may not reach every valid draw; see
+  [docs/rules.md](docs/rules.md#how-a-draw-is-made).

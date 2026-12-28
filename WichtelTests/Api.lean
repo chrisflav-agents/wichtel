@@ -315,6 +315,28 @@ def apiCreation (s : Suite) : IO Unit := do
   s.check "checking rules needs nothing"
     (code rc == 200 && (arr rc.body "errors").any fun d => contains (str d "message") "did you mean `household`?")
 
+def configOf (text : String) : Except String Wichtel.Config := do
+  let c : Wichtel.Config ← Json.parse text >>= fromJson?
+  if let some e := c.problem? then throw e
+  return c
+
+def config (s : Suite) : IO Unit := do
+  IO.println "configuration"
+  let mail := "\"email\": {\"url\": \"smtps://m.example.org\", \"from\": \"w@example.org\"}"
+  s.check "the defaults print links" (match configOf "{}" with | .ok c => c.printLinks | _ => false)
+  s.check "email without a creation token is refused"
+    (match configOf s!"\{{mail}}" with | .error e => contains e "creationTokenHash" | _ => false)
+  match configOf s!"\{{mail}, \"creationTokenHash\": \"ab\"}" with
+  | .ok c => s.check "with email, links are not printed by default" !c.printLinks
+  | .error e => s.check "email with a creation token" false e
+  s.check "unless asked to"
+    (match configOf s!"\{{mail}, \"creationTokenHash\": \"ab\", \"printLinks\": true}" with
+      | .ok c => c.printLinks | _ => false)
+  s.check "open creation can be allowed explicitly"
+    (match configOf s!"\{{mail}, \"openCreation\": true}" with | .ok c => c.creationTokenHash.isNone | _ => false)
+  s.check "a search time of zero is refused"
+    (match configOf "{\"searchSeconds\": 0}" with | .error _ => true | _ => false)
+
 def letters (s : Suite) : IO Unit := do
   IO.println "letters"
   let info : RoundInfo := { name := "Familie", date := "24.12.", budget := "20 €", description := "", locale := "de" }
@@ -325,6 +347,7 @@ def letters (s : Suite) : IO Unit := do
   s.check "a mail with encoded headers"
     (contains m "Subject: =?UTF-8?B?" && contains m "To: =?UTF-8?B?QW5uYQ==?= <a@example.org>" &&
       contains m "\r\n\r\nHallo Anna")
+  s.eq "the Zulip recipient is a JSON list, encoded" (zulipTo "a\"b\\c@example.org") "[\"a\\\"b\\\\c@example.org\"]"
   s.check "addresses that could break a header are refused"
     (!validAddress "a@b.org\r\nBcc: x@y" && !validAddress "a b@c" && validAddress "a.b@c.org")
 

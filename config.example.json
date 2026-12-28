@@ -4,8 +4,9 @@
   "dbPath": "wichtel.db",
   "staticDir": "static",
   "publicOrigin": "https://wichtel.example.org",
-  "creationTokenHash": null,
-  "printLinks": true,
+  "creationTokenHash": "sha-256 of the token printed by `wichtel new-token`",
+  "printLinks": false,
+  "searchSeconds": 10,
   "email": {
     "url": "smtps://smtp.example.org:465",
     "from": "wichtel@example.org",

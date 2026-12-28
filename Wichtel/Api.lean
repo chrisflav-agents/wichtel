@@ -163,7 +163,7 @@ def issueJson (c : Rules.Compiled) (i : Solver.Issue) : Json :=
     , ("receivers", match i with
         | .crowded _ rs _ => toJson (rs.map fun k => c.problem.names[k]?.getD "?")
         | _ => Json.null)
-    , ("count", match i with | .gaveUp s => toJson s | _ => Json.null)]
+    , ("count", match i with | .gaveUp s | .outOfTime s => toJson s | _ => Json.null)]
 
 def noteJson (names : Array String) (n : Solver.Note) : Json :=
   Json.mkObj [("kind", n.kind), ("message", n.message names),
@@ -367,7 +367,8 @@ def compiled (ctx : Ctx) (r : Round) : ApiM (Array Participant × Rules.Compiled
 def checkRound (ctx : Ctx) (r : Round) : ApiM ApiResponse := do
   let (ps, c) ← compiled ctx r
   let rng ← liftIO Rng.fromSystem
-  let rep := (Solver.feasibility c.problem).run' rng
+  let clock ← liftIO (Solver.Clock.after ctx.config.searchSeconds)
+  let rep ← liftIO ((Solver.feasibilityWith c.problem (clock := clock)).run' rng)
   let names := c.problem.names
   ok <| Json.mkObj [("feasible", toJson rep.feasible), ("errors", toJson (#[] : Array Json)),
     ("warnings", toJson (c.warnings.map diagJson)),
@@ -383,7 +384,8 @@ def drawRound (ctx : Ctx) (r : Round) : ApiM ApiResponse := do
   if r.drawnAt.isSome then fail (.conflict "the round is drawn already: undo the draw to draw again")
   let (ps, c) ← compiled ctx r
   let rng ← liftIO Rng.fromSystem
-  match (Solver.draw c.problem).run' rng with
+  let clock ← liftIO (Solver.Clock.after ctx.config.searchSeconds)
+  match ← liftIO ((Solver.drawWith c.problem (clock := clock)).run' rng) with
   | .error is =>
     fail (.unprocessable "no draw is possible" [("issues", toJson (is.map (issueJson c)))])
   | .ok σ =>

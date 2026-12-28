@@ -25,11 +25,13 @@ How a draw is found:
    so that one unlucky early choice does not cost the whole budget. A search that runs to the end
    without a limit proves that no draw exists.
 4. **Mixing.** A draw found by the search is not uniform, so it is the start of a Markov chain
-   over valid draws: swap the receivers of two givers, or rotate them among three (for a
-   circle: exchange two people's places in it, or with required pairs, two chains' places). Each step is accepted if the result is valid,
-   and — with soft rules — with the Metropolis probability for the target in which a draw's
+   over valid draws: swap the receivers of two givers, rotate them among three, or rotate them
+   along a random sequence of any length (for a circle: exchange two people's places in it, or
+   with required pairs, two chains' places). Each step is accepted if the result is valid, and
+   — with soft rules — with the Metropolis probability for the target in which a draw's
    probability is proportional to `2 ^ (total weight)`. Without soft rules that target is the
-   uniform distribution.
+   uniform distribution. Every move is as likely as the one undoing it, so the target is
+   stationary; whether the chain can reach every valid draw is discussed at `mix`.
 -/
 
 namespace Wichtel.Solver
@@ -82,6 +84,8 @@ inductive Issue where
   /-- The search went through every possibility: no draw satisfies all rules at once. -/
   | noAssignment (singleCycle noMutual : Bool)
   | gaveUp (steps : Nat)
+  /-- The search ran out of its time, `seconds`, without finding a draw or proving there is none. -/
+  | outOfTime (seconds : Nat)
   deriving Inhabited, Repr, BEq
 
 def Issue.kind : Issue → String
@@ -91,6 +95,7 @@ def Issue.kind : Issue → String
   | .noGiver .. => "no_giver" | .crowded .. => "crowded" | .shortCircle .. => "short_circle"
   | .mutualRequired .. => "mutual_required" | .twoMutual => "two_mutual"
   | .noAssignment .. => "no_assignment" | .gaveUp .. => "gave_up"
+  | .outOfTime .. => "out_of_time"
 
 /-- The participants an issue is about, in the order its message names them. -/
 def Issue.people : Issue → Array Nat
@@ -171,6 +176,10 @@ def Issue.message (i : Issue) (names : Array String) (label : Nat → String) : 
   | .gaveUp steps =>
     s!"The search stopped after {steps} steps without finding a draw or proving that there is \
       none; the rules are very tight. Loosening one of them will help."
+  | .outOfTime secs =>
+    s!"The search stopped after its time limit of {secs} second{if secs == 1 then "" else "s"} \
+      without finding a draw or proving that there is none; the rules are very tight. Loosening \
+      one of them will help."
 
 /-- A hint that does not stop the draw. -/
 inductive Note where
@@ -406,6 +415,7 @@ inductive Found where
   | found (σ : Array Nat)
   | dead
   | limit
+  | outOfTime
   deriving Inhabited
 
 structure SState where
@@ -415,9 +425,30 @@ structure SState where
   nodes : Nat := 0
   rng : Rng
 
-abbrev SearchM := StateM SState
+/-- The search runs in a monad `m` that can tell whether its time is up (`IO`, with a clock),
+or never runs out of it (`Id`, in the tests, so that they do not depend on the machine). -/
+abbrev SearchM (m : Type → Type) := StateT SState m
 
-private def liftRand {α : Type} (x : RandM α) : SearchM α := do
+/-- How a search is bounded: by steps, and by a clock that says when time is up. -/
+structure Clock (m : Type → Type) where
+  /-- Whether the time is up. Asked every `every` steps. -/
+  expired : m Bool
+  every : Nat := 1024
+  /-- The time allowed, for the message. -/
+  seconds : Nat := 0
+
+def Clock.never {m : Type → Type} [Monad m] : Clock m := { expired := pure false }
+
+/-- A clock that runs out `seconds` from now. -/
+def Clock.after (seconds : Nat) : IO (Clock IO) := do
+  let start ← IO.monoMsNow
+  return { expired := return (← IO.monoMsNow) - start ≥ seconds * 1000, seconds }
+
+/-- A random step, in any monad. -/
+def liftR {m : Type → Type} [Monad m] {α : Type} (x : RandM α) : StateT Rng m α :=
+  fun rng => pure (x.run rng)
+
+private def liftRand {m : Type → Type} [Monad m] {α : Type} (x : RandM α) : SearchM m α := do
   let s ← get
   let (a, rng) := x.run s.rng
   set { s with rng }
@@ -436,11 +467,14 @@ def canAssign (q : Prep) (st : SState) (g r : Nat) : Bool := Id.run do
     if x == g && len < q.n then return false
   return true
 
-private partial def dfs (q : Prep) (limit : Nat) : SearchM Found := do
+private partial def dfs {m : Type → Type} [Monad m] (q : Prep) (clock : Clock m) (limit : Nat) :
+    SearchM m Found := do
   let st ← get
   let n := q.n
   if st.count == n then return .found (st.succ.map (·.getD 0))
   if st.nodes ≥ limit then return .limit
+  if st.nodes % clock.every == clock.every - 1 then
+    if ← (clock.expired : m Bool) then return .outOfTime
   set { st with nodes := st.nodes + 1 }
   -- The giver with the fewest options; ties broken at random.
   let mut best : Option (Nat × Array Nat) := none
@@ -465,9 +499,10 @@ private partial def dfs (q : Prep) (limit : Nat) : SearchM Found := do
   for r in cands do
     modify fun s => { s with succ := s.succ.set! g (some r), pred := s.pred.set! r (some g)
                              count := s.count + 1 }
-    match ← dfs q limit with
+    match ← dfs q clock limit with
     | .found σ => return .found σ
     | .limit => return .limit
+    | .outOfTime => return .outOfTime
     | .dead =>
       modify fun s => { s with succ := s.succ.set! g none, pred := s.pred.set! r none
                                count := s.count - 1 }
@@ -478,24 +513,27 @@ inductive SearchResult where
   | found (σ : Array Nat)
   | none
   | gaveUp (steps : Nat)
+  | outOfTime (seconds : Nat)
   deriving Inhabited
 
-/-- Restarts with a doubling step limit, until `budget` steps are spent. -/
-def search (q : Prep) (budget : Nat := 400000) : RandM SearchResult := do
+/-- Restarts with a doubling step limit, until `budget` steps are spent or the clock runs out. -/
+def search {m : Type → Type} [Monad m] (q : Prep) (budget : Nat := 400000)
+    (clock : Clock m := Clock.never) : StateT Rng m SearchResult := do
   let n := q.n
   let mut limit := 50 * n + 100
   let mut spent := 0
   while spent < budget do
     let lim := min limit (budget - spent)
     let rng ← get
-    let (res, st) := (dfs q lim).run { succ := Array.replicate n none
-                                       pred := Array.replicate n none, rng }
+    let (res, st) ← (dfs q clock lim).run { succ := Array.replicate n none
+                                            pred := Array.replicate n none, rng }
     set st.rng
     spent := spent + st.nodes
     match res with
     | .found σ => return .found σ
     | .dead => return .none
     | .limit => limit := limit * 2
+    | .outOfTime => return .outOfTime clock.seconds
   return .gaveUp spent
 
 /-! ## Mixing -/
@@ -509,7 +547,18 @@ private def accept (delta : Int) : RandM Bool := do
   let pr := Float.pow 2.0 (Float.ofInt delta)
   return (← unit) < pr
 
-/-- Run the chain from the valid draw `σ`. -/
+/-- Run the chain from the valid draw `σ`.
+
+Without `single_cycle` and `no_mutual` the chain reaches every valid draw from every other, so it
+converges to its target: two valid draws `σ`, `σ'` differ along the cycles of `σ⁻¹ ∘ σ'`, and
+moving the receivers of one such cycle `g₁ → g₂ → … → gₖ` one step along it (`gᵢ` gets
+`σ gᵢ₊₁ = σ' gᵢ`) gives a valid draw again — every pair in it is one of `σ'`, and forbidden and
+required pairs are conditions on single pairs. The long rotation is that move, for any `k`.
+
+With `single_cycle` or `no_mutual`, validity is not a condition on single pairs any more, and
+there are rule sets whose valid draws the moves do not connect; the chain then samples among the
+draws reachable from the one the search found. Rejection sampling, which is exact, is tried first
+for that reason; the chain is the fallback for rules that leave few valid draws. -/
 def mix (q : Prep) (σ : Array Nat) (steps : Nat) : RandM (Array Nat) := do
   let n := q.n
   if n < 3 then return σ
@@ -521,6 +570,9 @@ def mix (q : Prep) (σ : Array Nat) (steps : Nat) : RandM (Array Nat) := do
     | some r => a.set! r true | none => a) (Array.replicate n false)
   let hasForced := hasIn.any id
   let heads := (Array.range n).filter (!hasIn[·]!)
+  -- The givers, in an order that partial shuffles keep changing: the first `k` of it after a
+  -- partial shuffle are a uniformly random sequence of `k` different givers.
+  let mut pool := Array.range n
   for _ in [0:steps] do
     if p.singleCycle && hasForced then
       -- Exchange the places of two blocks — maximal chains of required pairs — in the circle.
@@ -559,6 +611,22 @@ def mix (q : Prep) (σ : Array Nat) (steps : Nat) : RandM (Array Nat) := do
         if ← accept delta then
           for (g, r) in new do σ := σ.set! g r
           for (g, r) in new do inv := inv.set! r g
+    else if (← below 3) == 0 then
+      -- Rotate the receivers along `a₁, …, aₖ`: `aᵢ` gets `σ aᵢ₊₁`, the last gets `σ a₁`. The
+      -- sequence in reverse undoes it, and is as likely.
+      let k := 2 + (← below (n - 1))
+      for i in [0:k] do
+        let j := i + (← below (n - i))
+        pool := pool.swapIfInBounds i j
+      let new := (List.range k).map fun i => (pool[i]!, σ[pool[(i + 1) % k]!]!)
+      if new.all (fun (g, r) => q.allowed g r) then
+        let σ' := new.foldl (fun s (g, r) => s.set! g r) σ
+        let mutualOk := !p.noMutual || new.all fun (g, r) => σ'[r]! != g
+        if mutualOk then
+          let delta := new.foldl (fun d (g, r) => d + p.w g r - p.w g σ[g]!) 0
+          if ← accept delta then
+            σ := σ'
+            for (g, r) in new do inv := inv.set! r g
     else
       let three := (← below 2) == 1
       let a ← below n
@@ -587,18 +655,23 @@ structure Options where
   deriving Inhabited
 
 /-- A draw: uniform among the valid ones (with soft rules: weighted by `2 ^ weight`), or the
-reasons there is none. -/
-def draw (p : Problem) (opts : Options := {}) : RandM (Except (Array Issue) (Array Nat)) := do
+reasons there is none. The search stops when `clock` runs out. -/
+def drawWith {m : Type → Type} [Monad m] (p : Problem) (opts : Options := {})
+    (clock : Clock m := Clock.never) : StateT Rng m (Except (Array Issue) (Array Nat)) := do
   match prepare p with
   | .error is => return .error is
   | .ok q =>
     let steps := opts.mixSteps.getD (mixSteps q.n)
-    if let some σ ← rejection q opts.rejectionTries then
-      if q.weighted then return .ok (← mix q σ steps) else return .ok σ
-    match ← search q opts.searchBudget with
-    | .found σ => return .ok (← mix q σ steps)
+    if let some σ ← liftR (rejection q opts.rejectionTries) then
+      if q.weighted then return .ok (← liftR (mix q σ steps)) else return .ok σ
+    match ← search q opts.searchBudget clock with
+    | .found σ => return .ok (← liftR (mix q σ steps))
     | .none => return .error #[.noAssignment p.singleCycle p.noMutual]
     | .gaveUp s => return .error #[.gaveUp s]
+    | .outOfTime s => return .error #[.outOfTime s]
+
+def draw (p : Problem) (opts : Options := {}) : RandM (Except (Array Issue) (Array Nat)) :=
+  drawWith p opts
 
 /-- What an organiser is told before the draw. -/
 structure Report where
@@ -610,7 +683,8 @@ structure Report where
   options : Array Nat := #[]
   deriving Inhabited
 
-def feasibility (p : Problem) (budget : Nat := 2000000) : RandM Report := do
+def feasibilityWith {m : Type → Type} [Monad m] (p : Problem) (budget : Nat := 2000000)
+    (clock : Clock m := Clock.never) : StateT Rng m Report := do
   match prepare p with
   | .error is => return { feasible := some false, issues := is }
   | .ok q =>
@@ -624,11 +698,15 @@ def feasibility (p : Problem) (budget : Nat := 2000000) : RandM Report := do
       let gs := (List.range n).filter (q.allowed · r)
       if let [g] := gs then
         if q.forced[g]! != some r && q.dom[g]!.size != 1 then notes := notes.push (.onlyGiver r g)
-    if let some _ ← rejection q 200 then return { feasible := some true, notes, options }
-    match ← search q budget with
+    if let some _ ← liftR (rejection q 200) then return { feasible := some true, notes, options }
+    match ← search q budget clock with
     | .found _ => return { feasible := some true, notes, options }
     | .none => return { feasible := some false, issues := #[.noAssignment p.singleCycle p.noMutual]
                         notes, options }
     | .gaveUp s => return { feasible := none, issues := #[.gaveUp s], notes, options }
+    | .outOfTime s => return { feasible := none, issues := #[.outOfTime s], notes, options }
+
+def feasibility (p : Problem) (budget : Nat := 2000000) : RandM Report :=
+  feasibilityWith p budget
 
 end Wichtel.Solver
