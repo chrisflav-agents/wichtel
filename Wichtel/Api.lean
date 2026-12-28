@@ -374,7 +374,8 @@ def checkRound (ctx : Ctx) (r : Round) : ApiM ApiResponse := do
     ("options", toJson ((ps.zip rep.options).map fun (p, n) =>
       Json.mkObj [("id", p.id), ("name", p.name), ("count", n)])),
     ("singleCycle", c.problem.singleCycle), ("noMutual", c.problem.noMutual),
-    ("reveal", c.reveal), ("history", (← ctx.dbM (Store.history r)).size)]
+    ("reveal", c.reveal), ("history", (← ctx.dbM (Store.history r)).size),
+    ("secretRounds", (← ctx.dbM (Store.seriesRounds r.series r.id)).filter (!·.revealed) |>.size)]
 
 def drawRound (ctx : Ctx) (r : Round) : ApiM ApiResponse := do
   if r.drawnAt.isSome then fail (.conflict "the round is drawn already: undo the draw to draw again")
@@ -457,7 +458,7 @@ def nextRound (ctx : Ctx) (r : Round) (req : Req) : ApiM ApiResponse := do
 def historyOf (ctx : Ctx) (r : Round) : ApiM ApiResponse := do
   let rounds ← ctx.dbM (Store.seriesRounds r.series r.id)
   ok (Json.mkObj [("rounds", toJson (rounds.map fun x => Json.mkObj [("name", x.name),
-    ("date", x.date), ("drawnAt", toJson x.drawnAt)]))])
+    ("date", x.date), ("drawnAt", toJson x.drawnAt), ("revealed", x.revealed)]))])
 
 def organiser (ctx : Ctx) (r : Round) (req : Req) : ApiM ApiResponse := do
   match req.method, req.segments with

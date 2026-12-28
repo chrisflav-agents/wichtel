@@ -102,8 +102,10 @@ These facts are filled in from the round:
 
 `gave` comes from the earlier rounds of the round's **series**: a round made with "create the next
 round" belongs to the same series and sees its predecessors. Only pairs of people who take part again
-are listed. A history from before the service can be written down as facts:
-`gave(anna, ben, 1).`
+are listed, and **only from rounds whose draw the organiser could read** (drawn with `revealed`, see
+[Secrecy](#secrecy)). A round drawn in secret still counts for `Ago` — `Ago <= 2` means the last two
+rounds either way — but its pairs are not listed. A history from before the service, or pairs the
+participants agree to have known, can be written down as facts: `gave(anna, ben, 1).`
 
 Rules may add facts to any of these, and may define predicates of their own.
 
@@ -272,6 +274,30 @@ The draw is stored, and nothing in the organiser's API reads it — unless the r
 `revealed` set. That is decided at the moment of the draw, from the organiser's setting "the
 organiser may see the draw" and the `reveal` rule; changing either afterwards does not change it.
 Each participant reads only their own receiver, through their private link.
+
+### Secret draws and later rounds
+
+The organiser of the next round writes its rules, runs the check, draws, can undo and draw again,
+and chooses who takes part and where their links go. Anything the rules can see, the organiser can
+therefore find out: from the check's notes ("Anna can only give to Ben"), from whether a draw
+exists (a yes/no question per try: forbid everything but one pair and ask), from `require` plus
+`reveal`, or from the receiver drawn for a participant whose link they hold. No restriction on how
+`gave` may be used closes all of these: even `forbid(G, R) :- gave(G, R, 1).` alone, together with
+facts the organiser adds, decides whether a draw exists.
+
+So the pairs of a secret draw are not given to the rules at all. What follows, precisely:
+
+- **The organiser learns nothing about a secret draw** from the next rounds of its series: the
+  check, the draw and everything derived from them are the same as for a round without that
+  history (the tests compare them answer for answer). What they see is that an earlier round was
+  drawn in secret, and how many rounds there were.
+- **The organiser can learn** what the rules are given: the pairs of rounds drawn with `revealed`
+  — which they could read anyway, as the holder of that round's organiser link who created the
+  next one — and facts they write themselves.
+- **"Not the same as last year" therefore needs a revealed draw**, or the earlier pairs written
+  down as facts by someone who knows them. For a secret series, `forbid(G, R) :- gave(G, R, Ago),
+  Ago <= 2.` has no effect; the check says so.
+- Participants are not affected by this: each learns only their own receiver, in every round.
 
 ## Limits
 

@@ -224,6 +224,69 @@ def apiHistory (s : Suite) : IO Unit := do
   let h ← e.call .get "round/history" Json.null org2
   s.eq "the series lists the earlier round" ((arr h.body "rounds").map (str · "name")) #["Test"]
 
+/-- What a check says, without the counts of earlier rounds. -/
+def checkAnswer (j : Json) : String :=
+  (Json.mkObj [("feasible", obj j "feasible"), ("issues", obj j "issues"), ("notes", obj j "notes"),
+    ("options", Json.arr ((arr j "options").map (obj · "count")))]).compress
+
+def apiSecretHistory (s : Suite) : IO Unit := do
+  IO.println "api: a secret draw stays secret in the next round"
+  let e ← Env.new
+  let org ← newRound e ""
+  let _ ← addPeople e org [[("name", "A")], [("name", "B")], [("name", "C")], [("name", "D")]]
+  let d ← e.call .post "round/draw" Json.null org
+  s.eq "the first round is drawn in secret" (code (← e.call .get "round/draw" Json.null org)) 403
+  let nx ← e.call .post "round/next" Json.null org
+  let org2 := str nx.body "organiserToken"
+  let h ← e.call .get "round/history" Json.null org2
+  s.eq "the series lists the earlier round as secret"
+    ((arr h.body "rounds").map (obj · "revealed" |>.compress)) #["false"]
+  -- The same rules on the same people without any history: every answer has to be the same.
+  let fresh ← newRound e ""
+  let _ ← addPeople e fresh [[("name", "A")], [("name", "B")], [("name", "C")], [("name", "D")]]
+  let attacks := [
+    -- "X can only give to Y" notes, and the counts of receivers left.
+    "forbid(G, R) :- gave(G, R, 1).",
+    -- Feasibility as a yes/no question about one pair.
+    "forbid(G, R) :- participant(G), participant(R), not gave(G, R, 1).",
+    "forbid(a, c). forbid(a, d). forbid(G, R) :- gave(G, R, 1).",
+    -- Requiring last year's pairs, and a draw the organiser may read.
+    "require(G, R) :- gave(G, R, 1).\nreveal."]
+  for rules in attacks do
+    let _ ← e.call .put "round/rules" (Json.mkObj [("rules", Json.str rules)]) org2
+    let _ ← e.call .put "round/rules" (Json.mkObj [("rules", Json.str rules)]) fresh
+    let c2 ← e.call .get "round/check" Json.null org2
+    let cf ← e.call .get "round/check" Json.null fresh
+    s.eq s!"the check of `{rules}` does not depend on the secret draw" (checkAnswer c2.body) (checkAnswer cf.body)
+    s.check "and says it left a secret round out"
+      ((c2.body.getObjValAs? Nat "history").toOption == some 0 &&
+        (c2.body.getObjValAs? Nat "secretRounds").toOption == some 1)
+  -- `require` from history plus `reveal`: the draw is an ordinary random one.
+  let secretPairs ← (linksOf d.body).mapM fun (n, l) => do
+    let rv ← e.call .post "me/reveal" Json.null (tokenOf l)
+    return (n, str (obj rv.body "receiver") "name")
+  let mut same := 0
+  for _ in [0:12] do
+    let _ ← e.call .post "round/draw" Json.null org2
+    let rd ← e.call .get "round/draw" Json.null org2
+    let pairs := (arr rd.body "pairs").map fun p => (str p "giver", str p "receiver")
+    if secretPairs.all pairs.contains then same := same + 1
+    let _ ← e.call .delete "round/draw" Json.null org2
+  -- 9 of the 24 permutations of four are derangements; twelve times the secret one has
+  -- probability 9^-12.
+  s.check s!"requiring last year's pairs does not reproduce the secret draw ({same} of 12)" (same < 12)
+  -- A revealed round does feed `gave`.
+  let _ ← e.call .patch "round" (Json.mkObj [("organiserMaySee", true)]) org2
+  let _ ← e.call .put "round/rules" (Json.mkObj [("rules", "")]) org2
+  let _ ← e.call .post "round/draw" Json.null org2
+  let nx3 ← e.call .post "round/next" Json.null org2
+  let org3 := str nx3.body "organiserToken"
+  let _ ← e.call .put "round/rules" (Json.mkObj [("rules", "forbid(G, R) :- gave(G, R, Ago), Ago <= 2.")]) org3
+  let c3 ← e.call .get "round/check" Json.null org3
+  s.check "a revealed round's pairs are in `gave`, the secret one's are not"
+    ((c3.body.getObjValAs? Nat "history").toOption == some 4 &&
+      (c3.body.getObjValAs? Nat "secretRounds").toOption == some 1)
+
 def apiCreation (s : Suite) : IO Unit := do
   IO.println "api: creation token"
   let e ← Env.new { creationTokenHash := some (Crypto.sha256Hex "letmein") }

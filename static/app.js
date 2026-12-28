@@ -263,6 +263,7 @@
           i.rules.length ? el("ul", {}, i.rules.map((x) => el("li", {}, el("code", {}, x.text || "")))) : null));
       }
       for (const n of c.notes) feasOut.append(el("div", { class: "warn" }, note(lang, n)));
+      if (c.secretRounds > 0) feasOut.append(el("div", { class: "warn" }, t("secretHistory")));
       for (const w of c.warnings) feasOut.append(el("div", { class: "warn" }, `${t("line")} ${w.line}: ${w.message}`));
       if (c.options.length) {
         feasOut.append(el("details", {}, el("summary", {}, t("options")),
@@ -302,7 +303,8 @@
     api("GET", "round/history", undefined, token).then((res) => {
       if (res.ok && res.data.rounds.length) {
         historyBox.append(el("h2", {}, t("history")), el("ul", {},
-          res.data.rounds.map((x) => el("li", {}, `${x.name}${x.date ? " (" + x.date + ")" : ""}`))));
+          res.data.rounds.map((x) => el("li", {}, `${x.name}${x.date ? " (" + x.date + ")" : ""}`,
+            x.revealed ? null : el("span", { class: "muted" }, " — " + t("secretRound"))))));
       }
     });
 

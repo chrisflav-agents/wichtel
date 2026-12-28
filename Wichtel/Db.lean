@@ -229,11 +229,19 @@ def seriesRounds (series except : String) : M (Array Round) := do
     order_by_desc r.drawnAt
   return rs
 
-/-- The pairs of the earlier rounds of the series, by key, `ago` counting back from 1. -/
+/-- The pairs of the earlier rounds of the series, by key, `ago` counting back from 1 through all
+drawn rounds.
+
+Only rounds whose draw the organiser could read (`revealed`) contribute: the rules, the check and
+the draw are run by the organiser, and whatever reaches them — the check's messages, whether a
+draw exists, the receiver a participant of their choosing is given — must not depend on a draw
+that was secret. The pairs of a secret round are left out, and the round is still counted, so
+that `Ago <= 2` keeps meaning "the last two rounds". -/
 def history (r : Round) : M (Array Rules.Past) := do
   let rounds ← seriesRounds r.series r.id
   let mut out := #[]
   for (past, i) in rounds.toList.zipIdx do
+    if !past.revealed then continue
     let ps ← participants past.id
     let keyOf (id : String) := (ps.find? (·.id == id)).map (·.key)
     for a in ← assignments past.id do

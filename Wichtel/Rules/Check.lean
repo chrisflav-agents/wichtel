@@ -37,7 +37,7 @@ def builtins : List Builtin := [
   ⟨"partner", ["P", "Q"], "P and Q are partners (both ways)"⟩,
   ⟨"tag", ["P", "T"], "P carries the tag T"⟩,
   ⟨"gave", ["G", "R", "Ago"], "G gave to R in the round Ago rounds back in the same series \
-    (1 is the last one)"⟩]
+    (1 is the last one); only rounds whose draw the organiser could read are listed"⟩]
 
 /-- The predicates with a meaning: what the rules are for. -/
 def outputs : List Builtin := [

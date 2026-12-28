@@ -75,6 +75,8 @@
       secret: "Die Auslosung ist geheim, auch vor dir.",
       giver: "schenkt",
       history: "Frühere Runden dieser Reihe",
+      secretRound: "geheim gelost: die Regeln kennen ihre Paare nicht (gave)",
+      secretHistory: "Frühere Runden dieser Reihe wurden geheim gelost. Ihre Paare stehen nicht in gave(G, R, Ago), sonst könnte man sie über die Prüfung oder die Auslosung herausfinden. Wer bisherige Paare ausschließen will, lost mit „Organisator darf die Auslosung sehen“ oder schreibt sie selbst als Fakten auf: gave(anna, ben, 1).",
       // Participant
       hello: "Hallo",
       yourWishlist: "Dein Wunschzettel",
@@ -169,6 +171,8 @@
       secret: "The draw is secret, from you too.",
       giver: "gives to",
       history: "Earlier rounds of this series",
+      secretRound: "drawn in secret: the rules do not know its pairs (gave)",
+      secretHistory: "Earlier rounds of this series were drawn in secret. Their pairs are not in gave(G, R, Ago), or they could be found out through the check or the draw. To rule out earlier pairs, draw with \u201corganiser may see the draw\u201d, or write them down as facts: gave(anna, ben, 1).",
       hello: "Hello",
       yourWishlist: "Your wish list",
       wishlistHelp: "Only the one who gives to you sees it.",

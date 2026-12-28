@@ -24,6 +24,7 @@ def main : IO UInt32 := do
   apiReveal s
   apiImpossible s
   apiHistory s
+  apiSecretHistory s
   apiCreation s
   letters s
   let failures ← s.failures.get

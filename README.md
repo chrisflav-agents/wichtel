@@ -21,7 +21,8 @@ give to. Nobody else learns it: not the other participants, and by default not t
 - **Wish lists**, visible to the one who gives to you.
 - **Anonymous messages** between giver and receiver ("Magst du Krimis?"), without revealing the
   giver.
-- **History**: "next round" keeps the series, so `gave(G, R, Ago)` can rule out last year's pairs.
+- **History**: "next round" keeps the series, so `gave(G, R, Ago)` can rule out last year's pairs
+  — of rounds whose draw the organiser could read; a secret draw is not handed to the rules.
 - **German and English**, for the page and the messages; no third-party resources, no trackers.
 
 It is a Lean 4 server with a JSON API and a small web page, like
@@ -83,8 +84,10 @@ the secrets reach it on its standard input, not in its arguments.
    others are shown to the organiser, once.
 7. Each participant opens their link, presses "show whom I give to", reads that person's wish
    list, and may write to them — and to their own Wichtel — anonymously.
-8. Next year: **create the next round**. It has the same participants and rules, and its rules see
-   this year's draw as `gave(G, R, 1)`.
+8. Next year: **create the next round**. It has the same participants and rules. If this year's
+   draw was one the organiser could read, its rules see it as `gave(G, R, 1)`; a secret draw stays
+   secret, and its pairs are not given to the rules (see
+   [docs/rules.md](docs/rules.md#secret-draws-and-later-rounds)).
 
 ## The rule language
 
@@ -122,6 +125,9 @@ description: why datalog, the grammar, validation, the explanations, and how a d
   *whether* someone has looked. An organiser who hands out the links themselves could open one;
   the participant would see that it had been opened before. With email or Zulip, the organiser
   never sees the links. A new link for someone makes the old one stop working.
+- A secret draw stays secret in the later rounds of its series: `gave` lists only the pairs of
+  rounds drawn with `revealed`, because the next round's organiser could otherwise find the pairs
+  out through the check or the draw.
 - Whoever runs the server can read the database, as with any service.
 - The page loads only its own files, runs no inline script, and cannot be framed.
 
@@ -204,6 +210,9 @@ page.
 - **Editing a drawn round**: participants and rules are locked after the draw; undoing the draw
   unlocks them and discards the draw and its messages.
 - **Deleting a round**: rounds stay until the database is cleaned by hand.
+- **Repeats in a secret series**: ruling out last year's receiver without anyone learning it would
+  need each giver to say so privately, in a way that does not let the organiser probe it; for now
+  `gave` is empty for secret draws.
 - **Exclusions by date**, e.g. `gave` by year rather than by rounds back.
 - **Uniformity under very tight rules** is that of a long random walk from a search result rather
   than exact; see [docs/rules.md](docs/rules.md#how-a-draw-is-made).
