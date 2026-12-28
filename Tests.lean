@@ -1,5 +1,6 @@
 import WichtelTests.Rules
 import WichtelTests.Solver
+import WichtelTests.Api
 
 /-!
 # Tests
@@ -18,6 +19,12 @@ def main : IO UInt32 := do
   impossible s
   uniformity s
   properties s
+  api s
+  apiReveal s
+  apiImpossible s
+  apiHistory s
+  apiCreation s
+  letters s
   let failures ← s.failures.get
   if failures.isEmpty then
     IO.println "all passed"
