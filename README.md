@@ -203,6 +203,7 @@ page.
   wish-list changes. A new anonymous message is announced by email or Zulip, without its text.
 - **Editing a drawn round**: participants and rules are locked after the draw; undoing the draw
   unlocks them and discards the draw and its messages.
+- **Deleting a round**: rounds stay until the database is cleaned by hand.
 - **Exclusions by date**, e.g. `gave` by year rather than by rounds back.
 - **Uniformity under very tight rules** is that of a long random walk from a search result rather
   than exact; see [docs/rules.md](docs/rules.md#how-a-draw-is-made).

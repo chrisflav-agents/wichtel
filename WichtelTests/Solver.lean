@@ -150,6 +150,12 @@ def uniformity (s : Suite) : IO Unit := do
   let (c, bad) := histogram circle5 2400 { rejectionTries := 0, mixSteps := some 80 }
   s.check s!"circles of 5 by search and mixing: χ² {chiSquare c 2400} (df 23)"
     (bad == 0 && c.size == 24 && chiSquare c 2400 < 49.7)
+  -- Three chains of required pairs and one person: the circles are the orders of four blocks.
+  let chains := problemOf "require(p0, p1).\nrequire(p2, p3).\nrequire(p4, p5).\nsingle_cycle." (people 7)
+  let k := (bruteValid chains).size
+  let (c, bad) := histogram chains (k * 300) { rejectionTries := 0, mixSteps := some 60 }
+  s.check s!"circles through three required chains by search and mixing: {k} draws, χ² {chiSquare c (k * 300)} (df 5)"
+    (k == 6 && bad == 0 && c.size == 6 && chiSquare c (k * 300) < 20.5)
   let couples := problemOf "forbid(G, R) :- household(G, H), household(R, H).\nno_mutual."
     ((Array.range 6).map fun i => { key := s!"p{i}", name := s!"P{i}", household := some s!"h{i / 2}" })
   let k := (bruteValid couples).size

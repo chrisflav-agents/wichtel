@@ -26,7 +26,7 @@ How a draw is found:
    without a limit proves that no draw exists.
 4. **Mixing.** A draw found by the search is not uniform, so it is the start of a Markov chain
    over valid draws: swap the receivers of two givers, or rotate them among three (for a
-   circle: exchange two people's places in it). Each step is accepted if the result is valid,
+   circle: exchange two people's places in it, or with required pairs, two chains' places). Each step is accepted if the result is valid,
    and — with soft rules — with the Metropolis probability for the target in which a draw's
    probability is proportional to `2 ^ (total weight)`. Without soft rules that target is the
    uniform distribution.
@@ -287,8 +287,7 @@ def prepare (p : Problem) : Except (Array Issue) Prep := do
   for r in [0:n] do
     if (List.range n).all (fun g => !ok[g]![r]!) then
       let rules := (List.range n).foldl (fun acc g => if g == r then acc else acc ++ p.forbiddenBy g r) #[]
-      if !(issues.any fun | .noReceiver .. => false | _ => false) then
-        issues := issues.push (.noGiver r (sortNats rules))
+      issues := issues.push (.noGiver r (sortNats rules))
   if !issues.isEmpty then throw issues
   -- Hall's condition.
   if let some (gs, rs) := hallViolation dom n then
@@ -518,8 +517,36 @@ def mix (q : Prep) (σ : Array Nat) (steps : Nat) : RandM (Array Nat) := do
   let mut σ := σ
   let mut inv := Array.replicate n 0
   for g in [0:n] do inv := inv.set! σ[g]! g
+  let hasIn := (List.range n).foldl (fun a g => match q.forced[g]! with
+    | some r => a.set! r true | none => a) (Array.replicate n false)
+  let hasForced := hasIn.any id
+  let heads := (Array.range n).filter (!hasIn[·]!)
   for _ in [0:steps] do
-    if p.singleCycle then
+    if p.singleCycle && hasForced then
+      -- Exchange the places of two blocks — maximal chains of required pairs — in the circle.
+      -- Moving single people would never change the order of the chains among themselves.
+      if heads.size < 3 then continue
+      let i ← below heads.size
+      let j ← below heads.size
+      if i == j then continue
+      -- The circle from the first block's head, cut into blocks.
+      let mut blocks : Array (Array Nat) := #[]
+      let mut x := heads[i]!
+      for _ in [0:n] do
+        if hasIn[x]! then blocks := blocks.modify (blocks.size - 1) (·.push x)
+        else blocks := blocks.push #[x]
+        x := σ[x]!
+      let some k := blocks.findIdx? (·[0]? == some heads[j]!) | continue
+      let b0 := blocks[0]!
+      blocks := (blocks.set! 0 blocks[k]!).set! k b0
+      let order := blocks.flatten
+      let mut σ' := σ
+      for t in [0:n] do σ' := σ'.set! order[t]! order[(t + 1) % n]!
+      if (List.range n).all fun g => q.allowed g σ'[g]! then
+        if ← accept (totalWeight p σ' - totalWeight p σ) then
+          σ := σ'
+          for g in [0:n] do inv := inv.set! σ[g]! g
+    else if p.singleCycle then
       -- Exchange the places of `x` and `y` in the circle: σ' = τ σ τ with τ = (x y).
       let x ← below n
       let y ← below n

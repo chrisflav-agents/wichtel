@@ -252,7 +252,7 @@ knows the rules knows this pair" — and shows how many receivers each person ha
    circle early. It restarts with a doubling step limit, so one unlucky early choice cannot use up
    the budget, and running to the end without the limit proves that no draw exists.
 5. A draw from the search is not uniform, so it is **mixed**: a Markov chain over valid draws (swap
-   the receivers of two givers, rotate them among three; for a circle, exchange two people's places)
+   the receivers of two givers, rotate them among three; for a circle, exchange two people's places, or two chains of required pairs)
    accepts each step that stays valid, with the Metropolis probability `min(1, 2^Δweight)`. Its
    stationary distribution is the target — uniform without soft rules, `∝ 2^weight` with them. With
    soft rules, every draw is mixed this way.
