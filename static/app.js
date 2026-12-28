@@ -199,7 +199,7 @@
         el("td", {}, el("code", {}, p.key)), el("td", {}, p.household), el("td", {}, p.groups.join(", ")),
         el("td", {}, p.partner), el("td", {}, p.tags.join(", ")),
         el("td", {}, [p.linked ? t("linked") : t("notLinked"), p.seen ? t("seen") : null,
-          p.seenBefore ? t("seenBefore") : null,
+          p.seenBefore ? t("seenBefore") : null, p.linksIssued > 1 ? t("linksIssued")(p.linksIssued) : null,
           p.hasWishlist ? t("hasWishlist") : null].filter((x) => x).join(" · ")),
         el("td", { class: "row-actions" },
           drawn ? null : el("button", { type: "button", class: "small", onclick: () => startEdit(p) }, t("edit")),
@@ -341,7 +341,7 @@
   async function participant() {
     const r = await api("GET", "me", undefined, token);
     if (!r.ok) { main().replaceChildren(header(), errorBox({ error: t("badLink") })); return; }
-    const { round, me, receiver, seenAt, seenBefore } = r.data;
+    const { round, me, receiver, seenAt, seenBefore, seenEarlierAt, reissued, earlierLinks } = r.data;
     if (!localStorage.getItem("wichtel.lang") && round.locale) lang = round.locale;
 
     const wish = el("textarea", { rows: 6, maxlength: 4000, value: me.wishlist });
@@ -363,7 +363,11 @@
     // An undone draw, and a receiver shown in it, stay visible.
     const undoneBox = el("div", {},
       round.undoneDraws > 0 ? el("p", { class: "warn" }, t("undone")(round.undoneDraws, when(round.undoneAt))) : null,
-      seenBefore ? el("p", { class: "warn" }, t("seenBeforeNote")(when(seenBefore))) : null);
+      seenBefore ? el("p", { class: "warn" }, t("seenBeforeNote")(when(seenBefore))) : null,
+      seenEarlierAt ? el("p", { class: "warn" }, t("seenEarlierNote")(when(seenEarlierAt))) : null,
+      reissued > 0 ? el("div", { class: "muted" }, el("p", {}, t("reissuedNote")(reissued)),
+        el("ul", {}, (earlierLinks || []).map((l) =>
+          el("li", {}, t("earlierLink")(l.number, when(l.issuedAt), l.shownAt ? when(l.shownAt) : null))))) : null);
     if (!round.drawn) receiverBox.append(el("p", {}, t("notYetDrawn")));
     else if (receiver) showReceiver(receiver, seenAt);
     else {

@@ -21,6 +21,7 @@ def main : IO UInt32 := do
   uniformity s
   properties s
   api s
+  apiReissue s
   apiReveal s
   apiImpossible s
   apiHistory s

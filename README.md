@@ -127,8 +127,11 @@ description: why datalog, the grammar, validation, the explanations, and how a d
 - A participant's page says when it first showed them their receiver, and the organiser sees only
   *whether* someone has looked. An organiser who hands out the links themselves could open one;
   the participant would see that it had been opened before. With email or Zulip, the organiser
-  never sees the links. A new link for someone makes the old one stop working; it does not wipe
-  the trace: the new link shows when the receiver was first shown, through whichever link.
+  never sees the links. A new link for someone makes the old one stop working, and does not show
+  the receiver until it is revealed again, which it records: having a link replaced after the
+  participant looked does not show the receiver without a trace. The participant's page says how
+  often their link was replaced, when each earlier link was given and first showed them someone,
+  and when an earlier link first showed them their receiver in this draw.
 - Undoing a draw keeps the trace too. Participants are told (by email or Zulip, where they can
   be reached), their page says how often and when the draw was undone, and whether their link had
   shown them someone in an undone draw; the organiser sees *whether* someone had looked then.

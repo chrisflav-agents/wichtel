@@ -159,9 +159,12 @@ def api (s : Suite) : IO Unit := do
   s.eq "the old one stops working" (code (← e.call .get "me" Json.null anna)) 401
   let anna := tokenOf ((re.body.getObjValAs? String "link").toOption.getD "")
   let am ← e.call .get "me" Json.null anna
-  s.check "the new link still says that the receiver was shown, and when"
-    (!(obj am.body "seenAt").isNull && !(obj am.body "receiver").isNull)
-  s.check "and so does the organiser's list"
+  s.check "the new link does not show the receiver before it is revealed"
+    ((obj am.body "seenAt").isNull && (obj am.body "receiver").isNull)
+  s.check "but says that the old one did, and when, and that the link was replaced"
+    (!(obj am.body "seenEarlierAt").isNull && (am.body.getObjValAs? Nat "reissued").toOption == some 1 &&
+      (arr am.body "earlierLinks").any fun l => !(obj l "shownAt").isNull)
+  s.check "and the organiser's list still says she looked"
     ((arr (← e.call .get "round" Json.null org).body "participants").all fun p => obj p "seen" == true)
   -- Undo.
   let before := (← e.letters.get).size
@@ -179,6 +182,52 @@ def api (s : Suite) : IO Unit := do
   s.check "the organiser sees who looked in the undone draw"
     ((arr (← e.call .get "round" Json.null org).body "participants").all fun p =>
       obj p "seenBefore" == true && obj p "seen" == false)
+
+/-- An organiser who hands out a participant's link cannot read their receiver by having the
+link replaced after the participant looked: the new link has to be revealed too, and that is
+recorded where the participant sees it. -/
+def apiReissue (s : Suite) : IO Unit := do
+  IO.println "api: a new link has to be revealed again"
+  let e ← Env.new
+  let org ← newRound e ""
+  let ids ← addPeople e org [[("name", "Ada")], [("name", "Berit")], [("name", "Cem")]]
+  let d ← e.call .post "round/draw" Json.null org
+  -- Nobody can be reached: the organiser hands out every link.
+  let a := tokenOf ((linksOf d.body).find? (·.1 == "Ada")).get!.2
+  let rv ← e.call .post "me/reveal" Json.null a
+  let receiver := str (obj rv.body "receiver") "name"
+  s.check "A looks" (code rv == 200 && !receiver.isEmpty)
+  let seen ← e.call .get "round" Json.null org
+  s.check "the organiser sees that A looked"
+    ((arr seen.body "participants").any fun p => str p "name" == "Ada" && obj p "seen" == true)
+  -- The organiser has a new link made, and opens it.
+  let re ← e.call .post s!"round/participants/{ids[0]!}/link" Json.null org
+  let a2 := tokenOf ((re.body.getObjValAs? String "link").toOption.getD "")
+  let m ← e.call .get "me" Json.null a2
+  s.check "the new link does not show the receiver"
+    (code m == 200 && (obj m.body "receiver").isNull && !contains m.body.compress receiver)
+  s.eq "the messages say nothing of who it is either"
+    (contains (← e.call .get "me/messages" Json.null a2).body.compress receiver) false
+  -- Revealing it is recorded on that link.
+  let rv2 ← e.call .post "me/reveal" Json.null a2
+  s.eq "revealing it shows the same receiver" (str (obj rv2.body "receiver") "name") receiver
+  -- A is given yet another link; their page tells all of it.
+  let re ← e.call .post s!"round/participants/{ids[0]!}/link" Json.null org
+  let a3 := tokenOf ((re.body.getObjValAs? String "link").toOption.getD "")
+  let m ← e.call .get "me" Json.null a3
+  let earlier := arr m.body "earlierLinks"
+  s.check s!"A's page says their link was replaced twice, and when each earlier one showed the receiver: {m.body.compress}"
+    ((m.body.getObjValAs? Nat "reissued").toOption == some 2 && (obj m.body "receiver").isNull &&
+      !(obj m.body "seenEarlierAt").isNull && earlier.size == 2 &&
+      earlier.all fun l => !(obj l "issuedAt").isNull && !(obj l "shownAt").isNull)
+  s.check "the organiser sees that the links were replaced"
+    ((arr (← e.call .get "round" Json.null org).body "participants").any fun p =>
+      str p "name" == "Ada" && (p.getObjValAs? Nat "linksIssued").toOption == some 3)
+  -- Undoing the draw keeps that the receiver was shown.
+  let _ ← e.call .delete "round/draw" Json.null org
+  let m ← e.call .get "me" Json.null a3
+  s.check "an undo keeps the look through an earlier link"
+    (!(obj m.body "seenBefore").isNull && (obj m.body "seenEarlierAt").isNull)
 
 def apiReveal (s : Suite) : IO Unit := do
   IO.println "api: reading the draw"
@@ -242,6 +291,13 @@ def apiHistory (s : Suite) : IO Unit := do
       (pairsOf first.body).all fun pq => !(pairsOf second.body).contains pq)
   let h ← e.call .get "round/history" Json.null org2
   s.eq "the series lists the earlier round" ((arr h.body "rounds").map (str · "name")) #["Test"]
+  -- The earlier round, undone, does not look at the later one.
+  let _ ← e.call .delete "round/draw" Json.null org
+  let _ ← e.call .put "round/rules" (Json.mkObj [("rules", "forbid(G, R) :- gave(G, R, 1).\nreveal.")]) org
+  let chk ← e.call .get "round/check" Json.null org
+  s.check "an undone earlier round has no history of the rounds made after it"
+    ((chk.body.getObjValAs? Nat "history").toOption == some 0 &&
+      (arr (← e.call .get "round/history" Json.null org).body "rounds").isEmpty)
 
 /-- What a check says, without the counts of earlier rounds. -/
 def checkAnswer (j : Json) : String :=

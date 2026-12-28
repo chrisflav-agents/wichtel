@@ -98,10 +98,13 @@ These facts are filled in from the round:
 | `group(P, G)` | `P` belongs to group or team `G` — one fact per group |
 | `partner(P, Q)` | `P` and `Q` are partners; given for one, it holds both ways |
 | `tag(P, T)` | `P` carries the tag `T` (`vegan`, `kid`, `remote`, …) — one fact per tag |
-| `gave(G, R, Ago)` | in the round `Ago` rounds back in the same series, `G` gave to `R` (`1` is the last round) |
+| `gave(G, R, Ago)` | in the round `Ago` rounds back, among those this round was made from, `G` gave to `R` (`1` is the last round) |
 
-`gave` comes from the earlier rounds of the round's **series**: a round made with "create the next
-round" belongs to the same series and sees its predecessors. Only pairs of people who take part again
+`gave` comes from the rounds this round was **made from**: a round made with "create the next
+round" sees the round it was made from, that round's own predecessor, and so on — the drawn ones
+among them, as they are drawn now. Rounds made later in the same series are not among them, even
+if they were drawn first: undoing the draw of an earlier round does not let it look at the rounds
+that came after it. Only pairs of people who take part again
 are listed, and **only from rounds whose draw the organiser could read** (drawn with `revealed`, see
 [Secrecy](#secrecy)). A round drawn in secret still counts for `Ago` — `Ago <= 2` means the last two
 rounds either way — but its pairs are not listed. A history from before the service, or pairs the
@@ -321,6 +324,11 @@ So the pairs of a secret draw are not given to the rules at all. What follows, p
   that joins `participant` with itself many times over is the usual cause.
 - The search gives up after 400 000 steps (the check: 2 000 000), or after 10 seconds
   (`searchSeconds` in the configuration), whichever comes first, and says so.
+- The time limit covers the backtracking search only, the one part whose length depends on how
+  hard the rules make it to find a draw. The other parts are bounded by counts and not timed:
+  evaluating the rules (the limits above), the checks of the required pairs and of who is left
+  with whom, random tries before the search (3 000 for a draw, 200 for the check) and the mixing
+  that follows it (between 5 000 and 200 000 steps, growing with the number of participants).
 
 ## Grammar
 
