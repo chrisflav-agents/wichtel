@@ -203,7 +203,7 @@ def check (p : Program) : Array Diagnostic := Id.run do
     -- Facts are ground.
     if c.body.isEmpty then
       if let some v := c.head.vars.head? then
-        let shown := if v.startsWith "_" then "_" else v
+        let shown := varShown v
         errs := errs.push { pos := c.head.pos, message := s!"the fact `{c.render}` contains the \
           variable `{shown}`, which would stand for anything. Say what it ranges over in a \
           body, e.g. `{c.head.render} :- participant({shown}).`" }
@@ -212,7 +212,7 @@ def check (p : Program) : Array Diagnostic := Id.run do
       let bound := boundVars c.body
       for v in c.head.vars do
         if !bound.contains v then
-          let shown := if v.startsWith "_" then "_" else v
+          let shown := varShown v
           errs := errs.push { pos := c.head.pos, message := s!"`{shown}` in the head \
             `{c.head.render}` is not bound by a positive condition of the body, so it would \
             stand for anything; add a condition such as `participant({shown})`" }
@@ -220,21 +220,22 @@ def check (p : Program) : Array Diagnostic := Id.run do
         match l with
         | .neg a =>
           for v in a.vars do
-            if !bound.contains v && !v.startsWith "_" then
+            if !bound.contains v && !isAnonName v then
               errs := errs.push { pos := a.pos, message := s!"`{v}` in `not {a.render}` is not \
                 bound by a positive condition; a negated condition can only test values found \
                 elsewhere (write `_` for \"any\")" }
         | .cmp _ l r pos =>
           for v in termVars l ++ termVars r do
             if !bound.contains v then
-              let shown := if v.startsWith "_" then "_" else v
+              let shown := varShown v
               errs := errs.push { pos, message := s!"`{shown}` in the comparison \
                 `{Literal.render (.cmp .eq l r pos) |>.replace " = " " … "}` is not bound by a \
                 positive condition" }
         | .pos _ => pure ()
       -- A variable that occurs once.
       for (v, n) in varCounts c do
-        if n == 1 && !v.startsWith "_" then
+        -- `_X` is a named variable, but by custom one that is meant to occur once.
+        if n == 1 && !isAnonName v && !v.startsWith "_" then
           warns := warns.push { pos := c.head.pos, warning := true, message := s!"the variable \
             `{v}` occurs only once in {c.label}; if it means \"anything\", write `_`, and if \
             it should be the same as another, check the spelling" }

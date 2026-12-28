@@ -58,17 +58,27 @@ structure Pos where
 instance : ToString Pos := ⟨fun p => s!"line {p.line}, column {p.col}"⟩
 
 inductive Term where
-  /-- A variable. An anonymous `_` is given a name of its own, `_1`, `_2`, … -/
+  /-- A variable. Each anonymous `_` is given a name of its own, `?1`, `?2`, …: a name no
+      variable written in a rule can have, so `_X` stays an ordinary variable. -/
   | var (name : String)
   | val (v : Val)
   deriving BEq, Repr, Inhabited
 
+/-- Whether a variable's name is one given to an anonymous `_`. -/
+def isAnonName (n : String) : Bool := n.startsWith "?"
+
+/-- The name given to the `n`-th anonymous `_` of a rule text. -/
+def anonName (n : Nat) : String := s!"?{n}"
+
 def Term.isAnonymous : Term → Bool
-  | .var n => n.startsWith "_"
+  | .var n => isAnonName n
   | .val _ => false
 
+/-- A variable as it was written: `_` for an anonymous one. -/
+def varShown (n : String) : String := if isAnonName n then "_" else n
+
 def Term.render : Term → String
-  | .var n => if n.startsWith "_" then "_" else n
+  | .var n => varShown n
   | .val v => v.render
 
 inductive CmpOp where

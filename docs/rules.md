@@ -50,6 +50,11 @@ is typed, and lists what the rules can refer to.
 | `G`, `Receiver`, `_x` | a **variable**: starts with an uppercase letter or `_` |
 | `_` | an **anonymous** variable: each `_` is a fresh one, "anything" |
 
+Only the bare `_` is anonymous. `_x` or `_Other` is an ordinary variable that happens to start
+with `_`: two `_H` in one rule are the same value, and a `_H` in a head or a `not` has to be bound
+like any other variable. The one difference is that a variable starting with `_` is not warned
+about when it occurs only once.
+
 An atom is the same value as the string with the same letters: `anna` and `"anna"` are equal.
 Participants are named by their **key** (`anna`, `joerg_mueller`), which the page derives from the
 name and shows in the participant list.

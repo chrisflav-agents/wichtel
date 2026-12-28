@@ -91,6 +91,14 @@ def validation (s : Suite) : IO Unit := do
   s.check "anonymous in negation is fine"
     ((checkMessages "lonely(G) :- participant(G), not group(G, _).\nforbid(G, R) :- lonely(G), participant(R).").all
       (contains · "warning"))
+  s.check "`_X` in a negation is a named variable, so it has to be bound"
+    ((checkMessages "lonely(G) :- participant(G), not group(G, _X).\nforbid(G, R) :- lonely(G), participant(R).").any
+      (contains · "`_X` in `not group(G, _X)` is not bound"))
+  s.check "`_X` in a head is a named variable, so it has to be bound"
+    ((checkMessages "forbid(G, _R) :- participant(G).").any
+      (contains · "`_R` in the head `forbid(G, _R)` is not bound"))
+  s.check "a `_X` that occurs once is not warned about"
+    (checkMessages "forbid(G, R) :- household(G, _H), household(R, north)." == #[])
   s.check "unsafe comparison"
     ((checkMessages "forbid(G, R) :- participant(G), participant(R), A < 3.").any
       (contains · "`A` in the comparison"))
@@ -127,6 +135,19 @@ def evaluation (s : Suite) : IO Unit := do
   s.eq "negation with _: givers without a household give to nobody in a group of kids"
     (forbids "nohome(P) :- participant(P), not household(P, _).\nforbid(G, R) :- nohome(G), group(R, kids).")
     [("emil", "anna"), ("emil", "dora")]
+  s.eq "`_X` twice is the same value: only within a household"
+    (forbids "forbid(G, R) :- household(G, _H), household(R, _H).")
+    [("anna", "ben"), ("ben", "anna"), ("carl", "dora"), ("dora", "carl")]
+  s.eq "two `_` are two values: anyone with a household to anyone with one"
+    (forbids "forbid(G, R) :- household(G, _), household(R, _), participant(G), participant(R).").length 12
+  s.eq "a `_` does not collide with a variable named like its generated name"
+    (forbids "forbid(G, R) :- household(G, _1), household(R, _1), group(G, _), group(R, _).")
+    [("anna", "ben"), ("ben", "anna"), ("carl", "dora"), ("dora", "carl")]
+  s.eq "`_X` in a negation joins with the rest of the rule"
+    (forbids "forbid(G, R) :- household(G, _H), participant(R), not household(R, _H).")
+    [("anna", "carl"), ("anna", "dora"), ("anna", "emil"), ("ben", "carl"), ("ben", "dora"),
+     ("ben", "emil"), ("carl", "anna"), ("carl", "ben"), ("carl", "emil"), ("dora", "anna"),
+     ("dora", "ben"), ("dora", "emil")]
   s.eq "history: not the same receiver as in the last two rounds"
     (forbids "forbid(G, R) :- gave(G, R, Ago), Ago <= 2." family
       #[⟨"anna", "carl", 1⟩, ⟨"anna", "dora", 2⟩, ⟨"ben", "emil", 3⟩, ⟨"zoe", "anna", 1⟩])

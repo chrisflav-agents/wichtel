@@ -157,7 +157,7 @@ private def term : P Term := do
     advance
     let s ← get
     set { s with anon := s.anon + 1 }
-    return .var s!"_{s.anon + 1}"
+    return .var (anonName (s.anon + 1))
   | .upper v => advance; return .var v
   | .lower a => advance; return .val (.str a)
   | .str s => advance; return .val (.str s)
