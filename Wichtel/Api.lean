@@ -173,7 +173,7 @@ def participantJson (p : Participant) : Json :=
   Json.mkObj [("id", p.id), ("key", p.key), ("name", p.name), ("email", p.email),
     ("zulip", p.zulip), ("household", p.household), ("groups", toJson (lines p.groups)),
     ("partner", p.partner), ("tags", toJson (lines p.tags)), ("linked", !p.tokenHash.isEmpty),
-    ("seen", p.seenAt.isSome), ("hasWishlist", !p.wishlist.trimAscii.isEmpty)]
+    ("seen", p.seenAt.isSome), ("seenBefore", p.seenBefore.isSome), ("hasWishlist", !p.wishlist.trimAscii.isEmpty)]
 
 def roundJson (r : Round) (ps : Array Participant) : Json :=
   Json.mkObj [("id", r.id), ("series", r.series), ("name", r.name), ("date", r.date),
@@ -225,10 +225,12 @@ def newToken (pfx : String) : IO String := return pfx ++ (← Crypto.randomHex 2
 def Ctx.organiserLink (ctx : Ctx) (token : String) : String := s!"{ctx.config.publicOrigin}/o#{token}"
 def Ctx.participantLink (ctx : Ctx) (token : String) : String := s!"{ctx.config.publicOrigin}/p#{token}"
 
-/-- Make `p` a new link and send it; the link, when the letter did not reach them. -/
+/-- Make `p` a new link and send it; the link, when the letter did not reach them. Whether and
+when their receiver was shown stays: whoever opened the old link left a trace that the new one
+shows. -/
 def issueLink (ctx : Ctx) (r : Round) (p : Participant) : ApiM (Participant × Delivery × Option String) := do
   let token ← liftIO (newToken "p_")
-  let p := { p with tokenHash := Crypto.sha256Hex token, seenAt := none }
+  let p := { p with tokenHash := Crypto.sha256Hex token }
   ctx.dbM (Store.saveParticipant p)
   let link := ctx.participantLink token
   let d ← liftIO (ctx.notifier.send p.contact (Letter.invitation r.info p.name link))
@@ -268,7 +270,7 @@ def createRound (ctx : Ctx) (req : Req) : ApiM ApiResponse := do
     { id, series := ← liftIO (Crypto.randomHex 12), name := "", date := "",
       budget := "", description := "", rules := "", locale := "de", organiserMaySee := false,
       organiserHash := Crypto.sha256Hex token, createdAt := ← liftIO nowSeconds, drawnAt := none,
-      revealed := false }
+      revealed := false, undoneDraws := 0, undoneAt := none }
   let r ← readRoundFields j blank
   let rules : String := (← field j "rules").getD (defaultRules r.locale)
   if rules.utf8ByteSize > maxRulesBytes then fail (.badRequest s!"rules are at most {maxRulesBytes} bytes")
@@ -319,7 +321,7 @@ def addParticipant (ctx : Ctx) (r : Round) (req : Req) : ApiM ApiResponse := do
     { id := ← liftIO (Crypto.randomHex 12), roundId := r.id,
       position := (ps.foldl (fun m p => max m p.position) 0) + 1, key := "", name := "", email := "",
       zulip := "", household := "", groups := "", partner := "", tags := "", tokenHash := "",
-      wishlist := "", seenAt := none }
+      wishlist := "", seenAt := none, seenBefore := none }
   let p ← readParticipant j blank (ps.toList.map (·.key))
   ctx.dbM (Store.saveParticipant p)
   return { status := .created, body := participantJson p }
@@ -387,7 +389,8 @@ def drawRound (ctx : Ctx) (r : Round) : ApiM ApiResponse := do
   | .ok σ =>
     let pairs := (Array.range ps.size).map fun g => (ps[g]!.id, ps[σ[g]!]!.id)
     let r' := { r with drawnAt := some (← liftIO nowSeconds), revealed := r.organiserMaySee || c.reveal }
-    ctx.dbM (Store.storeDraw r' pairs)
+    if !(← ctx.dbM (Store.storeDraw r' pairs)) then
+      fail (.conflict "the round is drawn already: undo the draw to draw again")
     -- Everyone is told: with a new link if they have none yet, and else that it is drawn.
     let mut links := #[]
     let mut delivered := #[]
@@ -417,9 +420,13 @@ def readDraw (ctx : Ctx) (r : Round) : ApiM ApiResponse := do
 def undoDraw (ctx : Ctx) (r : Round) : ApiM ApiResponse := do
   if r.drawnAt.isNone then fail (.notFound "the round is not drawn")
   let ps ← ctx.dbM (Store.participants r.id)
-  ctx.dbM (Store.clearDraw r ps)
+  let r' ← ctx.dbM (Store.clearDraw r ps (← liftIO nowSeconds))
+  -- Everyone who can be reached is told, so that an undo cannot pass unnoticed.
+  for p in ps do
+    if !p.tokenHash.isEmpty && ctx.notifier.reaches p.contact then
+      let _ ← liftIO (ctx.notifier.send p.contact (Letter.undone r'.info p.name))
   log "draw" s!"round {r.id}: draw undone"
-  roundResponse ctx { r with drawnAt := none, revealed := false }
+  roundResponse ctx r'
 
 def invite (ctx : Ctx) (r : Round) : ApiM ApiResponse := do
   let ps ← ctx.dbM (Store.participants r.id)
@@ -444,13 +451,14 @@ def nextRound (ctx : Ctx) (r : Round) (req : Req) : ApiM ApiResponse := do
   let token ← liftIO (newToken "o_")
   let r' : Round :=
     { r with id := ← liftIO (Crypto.randomHex 12), organiserHash := Crypto.sha256Hex token,
-             createdAt := ← liftIO nowSeconds, drawnAt := none, revealed := false }
+             createdAt := ← liftIO nowSeconds, drawnAt := none, revealed := false
+             undoneDraws := 0, undoneAt := none }
   let r' ← readRoundFields j r'
   ctx.dbM (Store.saveRound r')
   for p in ← ctx.dbM (Store.participants r.id) do
     let id ← liftIO (Crypto.randomHex 12)
     ctx.dbM (Store.saveParticipant { p with id, roundId := r'.id, tokenHash := "", wishlist := ""
-                                            seenAt := none })
+                                            seenAt := none, seenBefore := none })
   return { status := .created, body := Json.mkObj [
     ("round", roundJson r' (← ctx.dbM (Store.participants r'.id))),
     ("organiserToken", token), ("organiserLink", ctx.organiserLink token)] }
@@ -487,7 +495,8 @@ def organiser (ctx : Ctx) (r : Round) (req : Req) : ApiM ApiResponse := do
 
 def roundSummary (r : Round) : Json :=
   Json.mkObj [("name", r.name), ("date", r.date), ("budget", r.budget),
-    ("description", r.description), ("locale", r.locale), ("drawn", r.drawnAt.isSome)]
+    ("description", r.description), ("locale", r.locale), ("drawn", r.drawnAt.isSome),
+    ("undoneDraws", r.undoneDraws), ("undoneAt", toJson r.undoneAt)]
 
 def receiverJson (q : Participant) : Json :=
   Json.mkObj [("name", q.name), ("wishlist", q.wishlist)]
@@ -503,7 +512,7 @@ def me (ctx : Ctx) (r : Round) (p : Participant) : ApiM ApiResponse := do
     else pure none
   ok (Json.mkObj [("round", roundSummary r),
     ("me", Json.mkObj [("name", p.name), ("wishlist", p.wishlist)]),
-    ("receiver", toJson receiver), ("seenAt", toJson p.seenAt)])
+    ("receiver", toJson receiver), ("seenAt", toJson p.seenAt), ("seenBefore", toJson p.seenBefore)])
 
 def reveal (ctx : Ctx) (r : Round) (p : Participant) : ApiM ApiResponse := do
   if r.drawnAt.isNone then fail (.conflict "the round is not drawn yet")

@@ -47,6 +47,10 @@ structure Round where
   /-- Whether the organiser may read this draw: the setting or the `reveal` rule, as they were
       when it was drawn. -/
   revealed : Bool
+  /-- How often a draw of this round was undone; participants are shown it. -/
+  undoneDraws : Int
+  /-- When a draw of this round was last undone. -/
+  undoneAt : Option Int
   deriving Repr, Inhabited
 
 /-- A participant of a round. -/
@@ -72,8 +76,12 @@ structure Participant where
   /-- The SHA-256 of the token of their private link; empty until a link is made. -/
   tokenHash : String
   wishlist : String
-  /-- When they first opened the page showing whom they give to. -/
+  /-- When their link first showed whom they give to in the current draw. It is kept when they
+      are given a new link, so that a look through the old one stays visible. -/
   seenAt : Option Int
+  /-- When their link first showed them a receiver of a draw of this round that was undone
+      since. -/
+  seenBefore : Option Int
   deriving Repr, Inhabited
 
 /-- One pair of a draw. -/
@@ -189,21 +197,32 @@ def giverOf? (roundId receiver : String) : M (Option String) := do
     select a
   return as[0]?.map (·.giver)
 
-/-- Store a draw, replacing any earlier one, and mark the round drawn: all or nothing. -/
-def storeDraw (r : Round) (pairs : Array (String × String)) : M Unit :=
+/-- Store a draw and mark the round drawn: all or nothing. `false`, and nothing is stored, if the
+round has been drawn in the meantime. -/
+def storeDraw (r : Round) (pairs : Array (String × String)) : M Bool :=
   DBMonadTransactional.withTransaction (m := Sqlite.M) do
+    let some cur ← round? r.id | return false
+    if cur.drawnAt.isSome then return false
     let _ ← HasModel.delete (α := Assignment) (.eq (.var AssignmentIndex.roundId .text) (.text r.id))
     for (g, rc) in pairs do
       insert ({ roundId := r.id, giver := g, receiver := rc } : Assignment)
     save r
+    return true
 
-/-- Undo a draw: the pairs, the messages and who has looked go. -/
-def clearDraw (r : Round) (ps : Array Participant) : M Unit :=
+/-- Undo a draw: the pairs and the messages go. That someone had looked stays, as
+`seenBefore`, and the round counts the undo, so that a draw looked at and then replaced remains
+visible to the participants. Returns the round as it is now. -/
+def clearDraw (r : Round) (ps : Array Participant) (now : Int) : M Round :=
   DBMonadTransactional.withTransaction (m := Sqlite.M) do
     let _ ← HasModel.delete (α := Assignment) (.eq (.var AssignmentIndex.roundId .text) (.text r.id))
     let _ ← HasModel.delete (α := Message) (.eq (.var MessageIndex.roundId .text) (.text r.id))
-    for p in ps do save { p with seenAt := none }
-    save { r with drawnAt := none, revealed := false }
+    for p in ps do
+      if p.seenAt.isSome then
+        save { p with seenAt := none, seenBefore := p.seenBefore.orElse fun _ => p.seenAt }
+    let r' := { r with drawnAt := none, revealed := false, undoneDraws := r.undoneDraws + 1
+                       undoneAt := some now }
+    save r'
+    return r'
 
 def messages (roundId pairGiver : String) : M (Array Message) := do
   fetch <| query% do

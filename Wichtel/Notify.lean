@@ -101,6 +101,18 @@ def Letter.drawn (r : RoundInfo) (name : String) : Letter :=
       body := s!"Hello {name},\n\nthe draw for “{r.name}” is done. Open the link from your \
         invitation to see whom you give to.\n\n{details r false}" }
 
+def Letter.undone (r : RoundInfo) (name : String) : Letter :=
+  if r.locale == "de" then
+    { subject := s!"Wichteln: {r.name}: die Auslosung wurde zurückgenommen"
+      body := s!"Hallo {name},\n\ndie Auslosung für „{r.name}“ wurde vom Organisator \
+        zurückgenommen; wen du beschenkst, wird neu gelost. Dein Link bleibt gültig. Er zeigt \
+        an, ob er dir schon einmal jemanden gezeigt hat.\n" }
+  else
+    { subject := s!"Secret Santa: {r.name}: the draw was undone"
+      body := s!"Hello {name},\n\nthe organiser has undone the draw for “{r.name}”; whom you \
+        give to will be drawn again. Your link stays valid. It shows whether it has shown you \
+        someone before.\n" }
+
 def Letter.message (r : RoundInfo) (name : String) (fromGiver : Bool) : Letter :=
   if r.locale == "de" then
     { subject := s!"Wichteln: {r.name}: eine neue Nachricht"

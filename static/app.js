@@ -199,6 +199,7 @@
         el("td", {}, el("code", {}, p.key)), el("td", {}, p.household), el("td", {}, p.groups.join(", ")),
         el("td", {}, p.partner), el("td", {}, p.tags.join(", ")),
         el("td", {}, [p.linked ? t("linked") : t("notLinked"), p.seen ? t("seen") : null,
+          p.seenBefore ? t("seenBefore") : null,
           p.hasWishlist ? t("hasWishlist") : null].filter((x) => x).join(" · ")),
         el("td", { class: "row-actions" },
           drawn ? null : el("button", { type: "button", class: "small", onclick: () => startEdit(p) }, t("edit")),
@@ -340,7 +341,7 @@
   async function participant() {
     const r = await api("GET", "me", undefined, token);
     if (!r.ok) { main().replaceChildren(header(), errorBox({ error: t("badLink") })); return; }
-    const { round, me, receiver, seenAt } = r.data;
+    const { round, me, receiver, seenAt, seenBefore } = r.data;
     if (!localStorage.getItem("wichtel.lang") && round.locale) lang = round.locale;
 
     const wish = el("textarea", { rows: 6, maxlength: 4000, value: me.wishlist });
@@ -359,6 +360,10 @@
         rc.wishlist ? el("pre", { class: "wishlist" }, rc.wishlist) : el("p", { class: "muted" }, t("noWishlist")),
         at ? el("p", { class: "muted" }, `${t("firstSeen")}: ${when(at)}. ${t("firstSeenHelp")}`) : null));
     };
+    // An undone draw, and a receiver shown in it, stay visible.
+    const undoneBox = el("div", {},
+      round.undoneDraws > 0 ? el("p", { class: "warn" }, t("undone")(round.undoneDraws, when(round.undoneAt))) : null,
+      seenBefore ? el("p", { class: "warn" }, t("seenBeforeNote")(when(seenBefore))) : null);
     if (!round.drawn) receiverBox.append(el("p", {}, t("notYetDrawn")));
     else if (receiver) showReceiver(receiver, seenAt);
     else {
@@ -385,7 +390,7 @@
         round.date ? el("p", {}, `${t("date")}: ${round.date}`) : null,
         round.budget ? el("p", {}, `${t("budget")}: ${round.budget}`) : null,
         round.description ? el("p", { class: "description" }, round.description) : null),
-      el("section", {}, receiverBox),
+      el("section", {}, undoneBox, receiverBox),
       el("section", {}, el("h2", {}, t("yourWishlist")), wishForm),
       messagesBox);
   }

@@ -157,9 +157,28 @@ def api (s : Suite) : IO Unit := do
   let re ← e.call .post s!"round/participants/{annaId}/link" Json.null org
   s.check "a new link" (code re == 200 && contains ((re.body.getObjValAs? String "link").toOption.getD "") "/p#")
   s.eq "the old one stops working" (code (← e.call .get "me" Json.null anna)) 401
+  let anna := tokenOf ((re.body.getObjValAs? String "link").toOption.getD "")
+  let am ← e.call .get "me" Json.null anna
+  s.check "the new link still says that the receiver was shown, and when"
+    (!(obj am.body "seenAt").isNull && !(obj am.body "receiver").isNull)
+  s.check "and so does the organiser's list"
+    ((arr (← e.call .get "round" Json.null org).body "participants").all fun p => obj p "seen" == true)
   -- Undo.
+  let before := (← e.letters.get).size
   s.eq "the draw is undone" (code (← e.call .delete "round/draw" Json.null org)) 200
   s.eq "and nobody has a receiver" (code (← e.call .post "me/reveal" Json.null joerg)) 409
+  s.eq "everyone with an address is told of the undo"
+    (((← e.letters.get).extract before).map (·.1)) #["Jörg Müller", "Clara"]
+  let jm ← e.call .get "me" Json.null joerg
+  s.check "a participant sees that the draw was undone, and that their link had shown someone"
+    ((obj jm.body "round" |> (obj · "undoneDraws")) == (1 : Nat) && (obj jm.body "seenAt").isNull &&
+      !(obj jm.body "seenBefore").isNull)
+  let _ ← e.call .post "round/draw" Json.null org
+  let jm ← e.call .get "me" Json.null joerg
+  s.check "after drawing again, too" (!(obj jm.body "seenBefore").isNull && (obj jm.body "seenAt").isNull)
+  s.check "the organiser sees who looked in the undone draw"
+    ((arr (← e.call .get "round" Json.null org).body "participants").all fun p =>
+      obj p "seenBefore" == true && obj p "seen" == false)
 
 def apiReveal (s : Suite) : IO Unit := do
   IO.println "api: reading the draw"

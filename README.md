@@ -124,7 +124,11 @@ description: why datalog, the grammar, validation, the explanations, and how a d
 - A participant's page says when it first showed them their receiver, and the organiser sees only
   *whether* someone has looked. An organiser who hands out the links themselves could open one;
   the participant would see that it had been opened before. With email or Zulip, the organiser
-  never sees the links. A new link for someone makes the old one stop working.
+  never sees the links. A new link for someone makes the old one stop working; it does not wipe
+  the trace: the new link shows when the receiver was first shown, through whichever link.
+- Undoing a draw keeps the trace too. Participants are told (by email or Zulip, where they can
+  be reached), their page says how often and when the draw was undone, and whether their link had
+  shown them someone in an undone draw; the organiser sees *whether* someone had looked then.
 - A secret draw stays secret in the later rounds of its series: `gave` lists only the pairs of
   rounds drawn with `revealed`, because the next round's organiser could otherwise find the pairs
   out through the check or the draw.
@@ -208,7 +212,7 @@ page.
 - **Reminders** ("write your wish list", "the exchange is tomorrow") and notifications about
   wish-list changes. A new anonymous message is announced by email or Zulip, without its text.
 - **Editing a drawn round**: participants and rules are locked after the draw; undoing the draw
-  unlocks them and discards the draw and its messages.
+  unlocks them and discards the draw and its messages (not the record of who had looked).
 - **Deleting a round**: rounds stay until the database is cleaned by hand.
 - **Repeats in a secret series**: ruling out last year's receiver without anyone learning it would
   need each giver to say so privately, in a way that does not let the organiser probe it; for now
