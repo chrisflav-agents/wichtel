@@ -15,6 +15,7 @@ def main : IO UInt32 := do
   parsing s
   validation s
   evaluation s
+  documentedExamples s
   knownAnswers s
   impossible s
   uniformity s

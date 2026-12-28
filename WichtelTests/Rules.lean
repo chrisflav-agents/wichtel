@@ -154,3 +154,42 @@ def evaluation (s : Suite) : IO Unit := do
       ((Array.range 12).map fun i => { key := s!"p{i}", name := s!"P{i}" })).any (contains · "steps to evaluate"))
 
 end WichtelTests
+
+namespace WichtelTests
+
+open Wichtel.Rules
+
+/-- The ```prolog blocks of a Markdown file. -/
+def prologBlocks (md : String) : Array String := Id.run do
+  let mut out := #[]
+  let mut cur : Option String := none
+  for l in md.splitOn "\n" do
+    match cur with
+    | none => if l.trimAscii.toString == "```prolog" then cur := some ""
+    | some c => if l.trimAscii.toString == "```" then out := out.push c; cur := none
+                else cur := some (c ++ l ++ "\n")
+  return out
+
+/-- The rules the page offers as buttons: the `text: "…"` of `static/i18n.js`. -/
+def pageExamples (js : String) : Array String :=
+  ((js.splitOn "text: \"").drop 1).toArray.map fun s => ((s.splitOn "\" }").head!)
+
+def documentedExamples (s : Suite) : IO Unit := do
+  IO.println "documented examples"
+  let md ← IO.FS.readFile "docs/rules.md"
+  let blocks := prologBlocks md
+  s.check s!"docs/rules.md has examples ({blocks.size})" (blocks.size ≥ 10)
+  let people : Array Person := family ++ #[{ key := "oma", name := "Oma" }, { key := "chef", name := "Chef" }]
+  for b in blocks do
+    match compile b people with
+    | .ok _ => s.check s!"documented: {(b.splitOn "\n").filter (fun l => !l.startsWith "%") |>.head!}" true
+    | .error ds => s.check s!"documented: {b}" false (toString (ds.map Diagnostic.render))
+  let js ← IO.FS.readFile "static/i18n.js"
+  let ex := pageExamples js
+  s.check s!"the page offers examples ({ex.size})" (ex.size ≥ 8)
+  for e in ex do
+    match compile e people with
+    | .ok _ => s.check s!"page example: {e}" true
+    | .error ds => s.check s!"page example: {e}" false (toString (ds.map Diagnostic.render))
+
+end WichtelTests
