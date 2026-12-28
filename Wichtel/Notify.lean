@@ -55,7 +55,9 @@ def Notifier.fallback (print : Bool) : Notifier where
   reaches _ := false
   send c l := do
     if print then
-      IO.println s!"--- to {c.name}: {l.subject}\n{l.body}\n---"
+      let out ← IO.getStdout
+      out.putStrLn s!"--- to {c.name}: {l.subject}\n{l.body}\n---"
+      out.flush
       return .printed
     return .none
 

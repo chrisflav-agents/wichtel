@@ -160,6 +160,9 @@ def issueJson (c : Rules.Compiled) (i : Solver.Issue) : Json :=
   Json.mkObj [("kind", i.kind), ("message", i.message c.problem.names c.label)
     , ("people", toJson (i.people.map fun k => c.problem.names[k]?.getD "?"))
     , ("rules", toJson (i.rules.toList.eraseDups.map (clauseJson c.program)))
+    , ("receivers", match i with
+        | .crowded _ rs _ => toJson (rs.map fun k => c.problem.names[k]?.getD "?")
+        | _ => Json.null)
     , ("count", match i with | .gaveUp s => toJson s | _ => Json.null)]
 
 def noteJson (names : Array String) (n : Solver.Note) : Json :=
